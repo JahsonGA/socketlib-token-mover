@@ -1,0 +1,16 @@
+# Caller for the shared release workflow in JahsonGA/development-tool-templates.
+name: Beta Release
+
+on:
+  push:
+    branches: [beta]
+    paths: [module.json]
+
+jobs:
+  release:
+    uses: JahsonGA/development-tool-templates/.github/workflows/foundry-release.yml@v1
+    permissions:
+      contents: write
+    with:
+      channel: beta
+      zip-paths: module.json script/socketlib-token-mover.js packs/teleport-effects

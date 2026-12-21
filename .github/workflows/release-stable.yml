@@ -1,0 +1,16 @@
+# Caller for the shared release workflow in JahsonGA/development-tool-templates.
+name: Stable Release
+
+on:
+  push:
+    branches: [main]
+    paths: [module.json]
+
+jobs:
+  release:
+    uses: JahsonGA/development-tool-templates/.github/workflows/foundry-release.yml@v1
+    permissions:
+      contents: write
+    with:
+      channel: stable
+      zip-paths: module.json script/socketlib-token-mover.js packs/teleport-effects

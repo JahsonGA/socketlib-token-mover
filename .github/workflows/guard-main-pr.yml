@@ -1,0 +1,11 @@
+# Caller for the shared guard in JahsonGA/development-tool-templates.
+name: Guard PRs into main
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+jobs:
+  guard:
+    uses: JahsonGA/development-tool-templates/.github/workflows/guard-main-pr.yml@v1
