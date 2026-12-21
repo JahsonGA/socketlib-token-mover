@@ -13,7 +13,7 @@ A lightweight Foundry VTT module that leverages [SocketLib](https://github.com/m
 
 1. In Foundry VTT, go to **Add-on Modules** > **Install Module**.
 2. Paste this Manifest URL:
-https://raw.githubusercontent.com/JahsonGA/socketlib-token-mover/main/module.json
+https://github.com/JahsonGA/socketlib-token-mover/releases/latest/download/module.json
 
 3. Click **Install** and enable the module for your world.
 
@@ -34,6 +34,14 @@ Once active, any macro can call this function using:
 await SocketLib.executeAsGM("socketlib-token-mover", "moveTokenAsGM", tokenId, x, y);
 ```
 This bypasses the permission check and moves the token as if a GM had done it.
+
+## Versions and releases
+
+Releases are made by the shared workflow in [development-tool-templates](https://github.com/JahsonGA/development-tool-templates); this repo only holds the short callers in `.github/workflows/`.
+
+1. Work on `beta`. Set `version` in `module.json` to `X.Y.ZvW`, where W counts the beta builds. Pushing that publishes a pre-release, `vX.Y.ZvW-beta`, for testing.
+2. Open a pull request from `beta` into `main`. The guard only allows PRs from `beta`, with a version that hasn't shipped.
+3. Merging publishes the stable release `vX.Y.Z`. Its attached `module.json` and `module.zip` carry the version and links, and the manifest URL above always points at the newest stable release, so Foundry offers the update.
 
 ## Requirements
 SocketLib must be installed and enabled.
