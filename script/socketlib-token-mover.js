@@ -27,13 +27,10 @@ let tokenMoverSocket;
 // dnd5e has no condition for "can't take reactions", so the module adds one.
 const NO_REACTIONS = "noReactions";
 Hooks.once("init", () => {
-  if (CONFIG.statusEffects.some(e => e.id === NO_REACTIONS)) return;
-  CONFIG.statusEffects.push({
-    id: NO_REACTIONS,
-    name: "No Reactions",
-    img: "icons/svg/cancel.svg",
-    reference: null
-  });
+  const data = { name: "No Reactions", img: "icons/svg/cancel.svg" };
+  // dnd5e rebuilds CONFIG.statusEffects from its own list after init, so add it there.
+  if (CONFIG.DND5E?.statusEffects) CONFIG.DND5E.statusEffects[NO_REACTIONS] ??= data;
+  else if (!CONFIG.statusEffects.some(e => e.id === NO_REACTIONS)) CONFIG.statusEffects.push({ id: NO_REACTIONS, ...data });
 });
 
 Hooks.once("socketlib.ready", () => {
