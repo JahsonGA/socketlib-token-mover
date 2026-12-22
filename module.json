@@ -1,14 +1,14 @@
 {
   "id": "socketlib-token-mover",
   "title": "SocketLib Token Mover",
-  "description": "Registers a GM-safe token move function for spell macros.",
-  "version": "1.0.2v1",
+  "description": "Lets player macros move, place and remove tokens through the GM, and pick a spot on the map. Replaces Warp Gate for teleport and summon macros.",
+  "version": "1.1.0v1",
   "author": "JahsonGA",
   "socket": true,
   "scripts": ["script/socketlib-token-mover.js"],
   "compatibility": {
-    "minimum": "10",
-    "verified": "13"
+    "minimum": "12",
+    "verified": "14"
   },
   "relationships": {
     "requires": [
