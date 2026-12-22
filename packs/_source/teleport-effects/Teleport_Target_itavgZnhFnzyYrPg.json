@@ -1,0 +1,20 @@
+{
+  "_id": "itavgZnhFnzyYrPg",
+  "name": "Teleport Target",
+  "type": "script",
+  "img": "icons/magic/movement/trail-streak-zigzag-yellow.webp",
+  "scope": "global",
+  "command": "/**\n * TELEPORT TARGET\n *\n * Teleport the targeted token anywhere on the map.\n * Click the destination; right-click or Escape cancels.\n * Players can run it too: SocketLib Token Mover moves tokens they don't own.\n * Requires: Sequencer, JB2A, SocketLib, SocketLib Token Mover (1.1 or later)\n */\n\nconst mover = game.modules.get(\"socketlib-token-mover\")?.api;\nif (!mover) return ui.notifications.error(\"This macro needs SocketLib Token Mover 1.1 or later.\");\n\nconst target = Array.from(game.user.targets)[0];\nif (!target) return ui.notifications.warn(\"Target one token to teleport.\");\n\nconst spot = await mover.pickLocation({\n  size: target.document.width,\n  icon: target.document.texture?.src ?? \"icons/magic/air/air-burst-spiral-purple.webp\",\n  label: `Teleport ${target.name}`\n});\nif (!spot) return ui.notifications.warn(\"No destination selected.\");\n\nawait new Sequence()\n  .effect()\n    .file(\"jb2a.misty_step.01\")\n    .atLocation(target)\n    .scaleToObject(1.25)\n  .thenDo(async () => {\n    await Sequencer.Helpers.wait(350);\n    await mover.moveToken(target, spot);\n  })\n  .effect()\n    .file(\"jb2a.misty_step.02\")\n    .atLocation(spot)\n    .scaleToObject(1.25)\n  .play();\n\nui.notifications.info(`Teleported ${target.name}.`);\n",
+  "folder": null,
+  "sort": 0,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "coreVersion": "14.368",
+    "systemId": "dnd5e",
+    "systemVersion": "6.0.6"
+  },
+  "_key": "!macros!itavgZnhFnzyYrPg"
+}

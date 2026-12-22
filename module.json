@@ -1,14 +1,14 @@
 {
   "id": "socketlib-token-mover",
   "title": "SocketLib Token Mover",
-  "description": "Registers a GM-safe token move function for spell macros.",
-  "version": "1.0.2v1",
+  "description": "Lets player macros move, place and remove tokens through the GM, pick a spot on the map, and make spell areas that roll saves, deal damage or heal, and put conditions on creatures. Replaces Warp Gate and Active Auras for teleport, summon and area macros.",
+  "version": "1.1.0v8",
   "author": "JahsonGA",
   "socket": true,
   "scripts": ["script/socketlib-token-mover.js"],
   "compatibility": {
-    "minimum": "10",
-    "verified": "13"
+    "minimum": "12",
+    "verified": "14"
   },
   "relationships": {
     "requires": [
@@ -21,8 +21,8 @@
   "packs": [
     {
       "name": "teleport-effects",
-      "label": "Teleport & Push Effects",
-      "path": "packs/teleport-effects.db",
+      "label": "Teleport Macros",
+      "path": "packs/teleport-effects",
       "type": "Macro",
       "system": "dnd5e",
       "private": false
