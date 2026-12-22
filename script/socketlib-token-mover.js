@@ -4,8 +4,10 @@
  * Lets macros run by players do the token changes only a GM may make:
  * move a token they don't own, place a new token, and remove one.
  * Also gives macros a location picker, in place of Warp Gate's crosshairs,
- * and spell areas (Regions) that roll saves, deal damage or heal creatures
- * that enter them or start or end their turn in them.
+ * spell areas (Regions) that roll saves, deal damage or heal creatures
+ * that enter them or start or end their turn in them, and marks that deal
+ * damage when a creature moves (Booming Blade), and conditions that a
+ * creature can shake off with a save at the end of each of its turns.
  *
  * Requires: SocketLib, and a GM logged in for the GM-side functions.
  *
@@ -30,12 +32,15 @@ Hooks.once("socketlib.ready", () => {
   tokenMoverSocket.register("createAreaAsGM", createAreaAsGM);
   tokenMoverSocket.register("moveAreaAsGM", moveAreaAsGM);
   tokenMoverSocket.register("deleteAreaAsGM", deleteAreaAsGM);
+  tokenMoverSocket.register("markTokenAsGM", markTokenAsGM);
+  tokenMoverSocket.register("applyEffectAsGM", applyEffectAsGM);
 
   const mod = game.modules.get(MODULE_ID);
   mod.tokenMoverSocket = tokenMoverSocket; // kept for macros written for 1.0
   mod.api = {
     pickLocation, moveToken, spawnToken, dismissToken,
     createArea, moveArea, deleteArea, findArea,
+    markToken, applyEffect,
     handleAreaEvent // called by the areas' own Region behavior; not for macros
   };
   console.log(`${LOG} Ready.`);
@@ -608,3 +613,317 @@ async function areaHeal(region, area, tokenDoc, actor) {
   await endArea(region);
   return false;
 }
+
+/* -------------------------------------------- */
+/*  Marks: damage when a creature moves         */
+/* -------------------------------------------- */
+
+/*
+ * A mark is an Active Effect on a creature, made by the GM's client. If the creature
+ * moves 5 feet or more of its own accord (any movement action except "displace",
+ * which Foundry and this module use for forced moves), the GM's client rolls the
+ * damage, applies it and removes the mark. The mark also ends at the start of the
+ * caster's next turn, or when the caster's concentration ends.
+ */
+
+/**
+ * Put a mark on a creature. Runs on the GM's client.
+ * @returns {Promise<string|null>} The effect's UUID.
+ */
+async function markTokenAsGM(targetUuid, options = {}) {
+  const userId = this?.socketdata?.userId ?? game.user.id;
+  const target = await fromUuid(targetUuid);
+  const actor = target?.actor;
+  if (!actor) return warn(`No creature to mark: ${targetUuid}`);
+  const { name, img, formula, damageType = "thunder", minDistance = 5, caster = null, concentration = null, effectName = null } = options;
+  const roll = cleanFormula(formula);
+  if (!roll) return warn(`Not a valid roll formula: ${formula}`);
+  const casterDoc = caster ? await fromUuid(caster) : null;
+  const label = String(name || "Mark").slice(0, 80);
+  const mark = {
+    label, createdBy: userId, formula: roll, damageType: String(damageType),
+    minDistance: Math.max(0, Number(minDistance) || 0),
+    caster: casterDoc?.actor?.uuid ?? casterDoc?.uuid ?? null,
+    concentration: await ownedEffect(concentration, userId),
+    effectName: effectName ? String(effectName).slice(0, 120) : null
+  };
+
+  // One mark of a kind from each caster at a time.
+  const old = actor.effects.filter(e => {
+    const m = e.getFlag(MODULE_ID, "mark");
+    return m && m.label === label && m.caster === mark.caster;
+  });
+  if (old.length) await actor.deleteEmbeddedDocuments("ActiveEffect", old.map(e => e.id));
+
+  const [effect] = await actor.createEmbeddedDocuments("ActiveEffect", [{
+    name: label,
+    img: img || "icons/svg/aura.svg",
+    duration: { rounds: 1 },
+    origin: mark.caster ?? undefined,
+    flags: { [MODULE_ID]: { mark } }
+  }]);
+  return effect?.uuid ?? null;
+}
+
+/**
+ * Mark a creature so it takes damage if it moves of its own accord before the start
+ * of the caster's next turn, as Booming Blade does.
+ * @param {Token|TokenDocument|string} target
+ * @param {object} options
+ * @param {string} options.name          Name of the effect, such as "Booming Blade".
+ * @param {string} options.formula       Damage roll, such as "1d8".
+ * @param {string} [options.damageType="thunder"]
+ * @param {string} [options.img]
+ * @param {number} [options.minDistance=5]  How far it must move, in feet.
+ * @param {Token|TokenDocument|string} [options.caster]  The caster's token; the mark ends at the start of their next turn.
+ * @param {string} [options.concentration]  UUID of a concentration effect to end the mark with.
+ * @param {string} [options.effectName]  A Sequencer effect name to end when the mark goes.
+ * @returns {Promise<string|null>} The effect's UUID.
+ */
+async function markToken(target, options = {}) {
+  const doc = asTokenDocument(target);
+  if (!doc || !needGM()) return null;
+  const caster = options.caster ? asTokenDocument(options.caster)?.uuid ?? null : null;
+  return tokenMoverSocket.executeAsGM("markTokenAsGM", doc.uuid, { ...options, caster });
+}
+
+function marksOn(actor) {
+  return actor?.effects.filter(e => e.getFlag(MODULE_ID, "mark")) ?? [];
+}
+
+async function endMark(effect) {
+  const mark = effect.getFlag(MODULE_ID, "mark");
+  if (mark?.effectName && game.modules.get("sequencer")?.active) {
+    try { Sequencer.EffectManager.endEffects({ name: mark.effectName }); } catch (err) { console.warn(LOG, err); }
+  }
+  // dnd5e may remove the effect at the same moment when its one-round duration runs out.
+  if (!effect.parent?.effects.has(effect.id)) return;
+  try { await effect.delete(); } catch (err) { if (effect.parent?.effects.has(effect.id)) throw err; }
+}
+
+// A marked creature moves of its own accord.
+Hooks.on("moveToken", async (tokenDoc, movement) => {
+  if (!game.users.activeGM?.isSelf) return;
+  const marks = marksOn(tokenDoc.actor);
+  if (!marks.length) return;
+  const waypoints = movement?.passed?.waypoints ?? [];
+  const forced = waypoints.length && waypoints.every(w => w.action === "displace");
+  if (forced) return;
+  const distance = movement?.passed?.distance ?? 0;
+  for (const effect of marks) {
+    const mark = effect.getFlag(MODULE_ID, "mark");
+    if (distance < mark.minDistance) continue;
+    await endMark(effect);
+    const roll = await new Roll(mark.formula).evaluate();
+    const typeLabel = CONFIG.DND5E?.damageTypes?.[mark.damageType]?.label ?? mark.damageType;
+    await roll.toMessage({
+      speaker: ChatMessage.getSpeaker({ token: tokenDoc }),
+      flavor: `${mark.label}: ${tokenDoc.name} moves and takes ${roll.total} ${typeLabel} damage.`
+    });
+    await tokenDoc.actor.applyDamage([{ value: roll.total, type: mark.damageType }]);
+  }
+});
+
+// Marks end at the start of the caster's next turn.
+Hooks.on("updateCombat", async (combat, changes) => {
+  if (!game.users.activeGM?.isSelf) return;
+  if (!("turn" in changes || "round" in changes)) return;
+  const current = combat.combatant?.actor?.uuid;
+  if (!current) return;
+  for (const combatant of combat.combatants) {
+    for (const effect of marksOn(combatant.actor)) {
+      if (effect.getFlag(MODULE_ID, "mark")?.caster === current) await endMark(effect);
+    }
+  }
+});
+
+// Marks tied to concentration end with it.
+Hooks.on("deleteActiveEffect", async effect => {
+  if (!game.users.activeGM?.isSelf) return;
+  for (const token of canvas.scene?.tokens ?? []) {
+    for (const mark of marksOn(token.actor)) {
+      if (mark.getFlag(MODULE_ID, "mark")?.concentration === effect.uuid) await endMark(mark);
+    }
+  }
+});
+
+/* -------------------------------------------- */
+/*  Conditions: effects a player puts on others */
+/* -------------------------------------------- */
+
+/*
+ * Lets a player's macro put a condition on a creature they don't own, such as
+ * Grappled or a curse from Prophecy of Doom. The GM's client makes the effect.
+ * To keep this from becoming a way to edit any actor, an effect can only use
+ * dnd5e status conditions and the change keys below. The effect can end on a
+ * saving throw at the end (or start) of the creature's turns, and can deal damage
+ * at the start (or end) of them.
+ */
+
+const CONDITION_CHANGE_TYPES = new Set(["add", "override", "dnd5e.advantage", "dnd5e.bonus"]);
+const CONDITION_CHANGE_KEYS = new RegExp([
+  "^(attack|check|save|damage|d20)$",
+  "^system\\.abilities\\.[a-z]{3}\\.(check|save)\\.roll\\.mode$",
+  "^system\\.skills\\.[a-z]{3}\\.roll\\.mode$",
+  "^system\\.attributes\\.movement\\.(speeds\\.)?(walk|fly|swim|climb|burrow)$",
+  "^system\\.rolls\\.(attack|damage)\\.(mwak|rwak|msak|rsak)\\.bonus$",
+  "^system\\.bonuses\\.(mwak|rwak|msak|rsak)\\.(attack|damage)$"
+].join("|"));
+const CONDITION_WHEN = ["turnStart", "turnEnd"];
+
+function cleanChanges(changes) {
+  const out = [];
+  for (const change of [].concat(changes ?? [])) {
+    const key = String(change?.key ?? "");
+    const type = String(change?.type ?? "add");
+    const value = String(change?.value ?? "").slice(0, 40);
+    if (!CONDITION_CHANGE_KEYS.test(key) || !CONDITION_CHANGE_TYPES.has(type)) {
+      warn(`Effect change not allowed: ${key} (${type})`);
+      continue;
+    }
+    out.push({ key, type, value });
+  }
+  return out;
+}
+
+/**
+ * Put a condition on a creature. Runs on the GM's client.
+ * @returns {Promise<string|null>} The effect's UUID.
+ */
+async function applyEffectAsGM(targetUuid, options = {}) {
+  const userId = this?.socketdata?.userId ?? game.user.id;
+  const target = await fromUuid(targetUuid);
+  const actor = target?.actor ?? (target?.documentName === "Actor" ? target : null);
+  if (!actor) return warn(`No creature to put the effect on: ${targetUuid}`);
+  const {
+    name, img, description = "", statuses = [], changes = [], rounds = 10,
+    caster = null, concentration = null, saveEnds = null, ongoing = null
+  } = options;
+  const label = String(name || "Condition").slice(0, 80);
+  const known = new Set(CONFIG.statusEffects.map(e => e.id));
+  const casterDoc = caster ? await fromUuid(caster) : null;
+
+  const condition = {
+    label, createdBy: userId,
+    caster: casterDoc?.actor?.uuid ?? casterDoc?.uuid ?? null,
+    concentration: await ownedEffect(concentration, userId),
+    saveEnds: saveEnds ? {
+      ability: String(saveEnds.ability || "wis").slice(0, 3),
+      dc: Number(saveEnds.dc) || 10,
+      when: CONDITION_WHEN.includes(saveEnds.when) ? saveEnds.when : "turnEnd"
+    } : null,
+    ongoing: null
+  };
+  if (ongoing) {
+    const roll = cleanFormula(ongoing.formula);
+    if (!roll) return warn(`Not a valid roll formula: ${ongoing.formula}`);
+    condition.ongoing = {
+      formula: roll, damageType: String(ongoing.damageType || "force"),
+      when: CONDITION_WHEN.includes(ongoing.when) ? ongoing.when : "turnStart"
+    };
+  }
+
+  // One effect of a name from each caster at a time.
+  const old = actor.effects.filter(e => {
+    const c = e.getFlag(MODULE_ID, "condition");
+    return c && c.label === label && c.caster === condition.caster;
+  });
+  if (old.length) await actor.deleteEmbeddedDocuments("ActiveEffect", old.map(e => e.id));
+
+  const data = {
+    name: label,
+    img: img || CONFIG.statusEffects.find(e => e.id === statuses[0])?.img || "icons/svg/aura.svg",
+    description: foundry.utils.escapeHTML(String(description).slice(0, 500)),
+    statuses: [].concat(statuses).map(String).filter(id => known.has(id)),
+    system: { changes: cleanChanges(changes) },
+    origin: condition.caster ?? undefined,
+    flags: { [MODULE_ID]: { condition } }
+  };
+  const turns = Math.floor(Number(rounds));
+  if (turns > 0) data.duration = { value: turns, units: "rounds" };
+  const [effect] = await actor.createEmbeddedDocuments("ActiveEffect", [data]);
+  return effect?.uuid ?? null;
+}
+
+/**
+ * Put a condition on a creature, through the GM's client.
+ * @param {Token|TokenDocument|string} target
+ * @param {object} options
+ * @param {string} options.name            Name of the effect, such as "Grappled".
+ * @param {string} [options.img]
+ * @param {string} [options.description]   Plain text shown on the effect.
+ * @param {string[]} [options.statuses]    dnd5e status conditions, such as ["grappled"].
+ * @param {object[]} [options.changes]     Effect changes: {key, type, value}. Allowed keys: the rule keys
+ *   attack, check, save, damage and d20 (types dnd5e.advantage or dnd5e.bonus, such as
+ *   {key: "attack", type: "dnd5e.advantage", value: "-1"} for disadvantage on attacks); ability check and
+ *   save roll modes; skill roll modes; movement speeds (system.attributes.movement.speeds.walk and so on);
+ *   and weapon or spell attack and damage bonuses (system.rolls.damage.mwak.bonus and so on).
+ * @param {number} [options.rounds=10]     How long it lasts; 0 for no time limit.
+ * @param {Token|TokenDocument|string} [options.caster]  Who caused it.
+ * @param {string} [options.concentration] UUID of a concentration effect to end it with.
+ * @param {{ability:string, dc:number, when?:"turnEnd"|"turnStart"}} [options.saveEnds]
+ *   The creature repeats the save at the end (default) or start of each of its turns, ending it on a success.
+ * @param {{formula:string, damageType:string, when?:"turnStart"|"turnEnd"}} [options.ongoing]
+ *   Damage the creature takes at the start (default) or end of each of its turns.
+ * @returns {Promise<string|null>} The effect's UUID.
+ */
+async function applyEffect(target, options = {}) {
+  const doc = asTokenDocument(target);
+  if (!doc || !needGM()) return null;
+  const caster = options.caster ? asTokenDocument(options.caster)?.uuid ?? null : null;
+  return tokenMoverSocket.executeAsGM("applyEffectAsGM", doc.uuid, { ...options, caster });
+}
+
+function conditionsOn(actor) {
+  return actor?.effects.filter(e => e.getFlag(MODULE_ID, "condition")) ?? [];
+}
+
+async function endCondition(effect) {
+  if (!effect.parent?.effects.has(effect.id)) return;
+  try { await effect.delete(); } catch (err) { if (effect.parent?.effects.has(effect.id)) throw err; }
+}
+
+async function conditionTurn(actor, token, when) {
+  for (const effect of conditionsOn(actor)) {
+    const c = effect.getFlag(MODULE_ID, "condition");
+    const speaker = token ? ChatMessage.getSpeaker({ token }) : ChatMessage.getSpeaker({ actor });
+    if (c.ongoing?.when === when) {
+      const roll = await new Roll(c.ongoing.formula).evaluate();
+      const typeLabel = CONFIG.DND5E?.damageTypes?.[c.ongoing.damageType]?.label ?? c.ongoing.damageType;
+      await roll.toMessage({ speaker, flavor: `${c.label}: ${actor.name} takes ${roll.total} ${typeLabel} damage.` });
+      await actor.applyDamage([{ value: roll.total, type: c.ongoing.damageType }]);
+    }
+    if (c.saveEnds?.when === when && typeof actor.rollSavingThrow === "function") {
+      const abilityLabel = CONFIG.DND5E?.abilities?.[c.saveEnds.ability]?.label ?? c.saveEnds.ability.toUpperCase();
+      const rolls = await actor.rollSavingThrow(
+        { ability: c.saveEnds.ability, target: c.saveEnds.dc },
+        { configure: false },
+        { data: { speaker, flavor: `${c.label}: ${abilityLabel} save to end it (DC ${c.saveEnds.dc})` } }
+      );
+      const save = Array.isArray(rolls) ? rolls[0] : rolls;
+      if (save && save.total >= c.saveEnds.dc) {
+        await endCondition(effect);
+        ChatMessage.create({ speaker, content: `<p>${actor.name} shakes off ${c.label}.</p>` });
+      }
+    }
+  }
+}
+
+// Saves and ongoing damage at the end of one creature's turn and the start of the next.
+Hooks.on("combatTurnChange", async (combat, prior, current) => {
+  if (!game.users.activeGM?.isSelf) return;
+  const ended = combat.combatants.get(prior?.combatantId);
+  const started = combat.combatants.get(current?.combatantId);
+  if (ended?.actor) await conditionTurn(ended.actor, ended.token, "turnEnd");
+  if (started?.actor) await conditionTurn(started.actor, started.token, "turnStart");
+});
+
+// Conditions tied to concentration end with it.
+Hooks.on("deleteActiveEffect", async effect => {
+  if (!game.users.activeGM?.isSelf) return;
+  for (const token of canvas.scene?.tokens ?? []) {
+    for (const condition of conditionsOn(token.actor)) {
+      if (condition.getFlag(MODULE_ID, "condition")?.concentration === effect.uuid) await endCondition(condition);
+    }
+  }
+});

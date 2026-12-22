@@ -8,7 +8,9 @@ A small Foundry VTT module that uses [SocketLib](https://github.com/manuelVo/fou
 - **Place and remove tokens as the GM**, for summons such as Healing Spirit. The player who places a token owns it.
 - **Pick a spot on the map**, with an optional range limit, grid snapping and a preview of the token. This replaces Warp Gate's crosshairs, which no longer work on current Foundry versions.
 - **Spell areas**, for spells such as Moonbeam and Healing Spirit: a Region that rolls a saving throw and deals damage, or heals, when a creature enters it or starts or ends its turn in it, at most once per turn in combat. An area can follow a token, and it ends with the caster's concentration. This replaces Active Auras for these spells.
-- **A compendium of teleport macros**: Teleport Target and Vortex Warp (Item Macro).
+- **Marks**, for spells such as Booming Blade: an effect that deals damage if the creature moves 5 feet or more of its own accord, and ends at the start of the caster's next turn.
+- **Conditions on other creatures**, for features such as Grapple and Prophecy of Doom: a player's macro can put a status condition or a limited set of effect changes on a creature they don't own. The creature can repeat a save at the end of each of its turns to end it, and can take damage each turn.
+- **A compendium of teleport macros**: Teleport Target and Vortex Warp. Neither needs Midi-QOL.
 
 Requires SocketLib. A GM must be logged in for the GM-side functions. Works on Foundry v12 to v14 (tested on v14 with dnd5e 6).
 
@@ -55,6 +57,8 @@ await mover.deleteArea(area);
 | `moveArea(uuid, { x, y })` | Centres an area you made on a new point. |
 | `deleteArea(uuid)` | Removes an area you made, and the tokens in its `endWith`. |
 | `findArea(name)` | Finds an area you made on the current scene by its name. |
+| `markToken(target, options)` | Marks a creature so it takes damage if it moves of its own accord. See below. |
+| `applyEffect(target, options)` | Puts a condition on a creature through the GM's client, and returns the effect's UUID. See below. |
 
 ### Spell areas
 
@@ -74,6 +78,27 @@ The GM's client builds each area and handles its events with the module's own co
 
 Saving throws use dnd5e's `rollSavingThrow`, and damage and healing go through `applyDamage`, so resistances and maximum hit points apply. Spell areas need dnd5e.
 
+### Marks
+
+`markToken` takes `name`, `formula` (such as `"1d8"`), `damageType` (default `"thunder"`), `img`, `minDistance` in feet (default 5), `caster` (the caster's token; the mark ends at the start of their next turn), `concentration` (a concentration effect's UUID to end it with) and `effectName` (a Sequencer effect to end with the mark).
+
+When the marked creature moves at least `minDistance`, the GM's client rolls the damage, applies it and removes the mark. A forced move, made with Foundry's "displace" action (as `moveToken` does), doesn't count.
+
+### Conditions
+
+`applyEffect` takes:
+
+- `name`, `img` and `description` (plain text shown on the effect).
+- `statuses`: dnd5e status conditions, such as `["grappled"]`.
+- `changes`: effect changes as `{ key, type, value }`. To keep this from becoming a way to edit any actor, only these keys are allowed: the dnd5e rule keys `attack`, `check`, `save`, `damage` and `d20` (types `dnd5e.advantage` and `dnd5e.bonus`; `{ key: "attack", type: "dnd5e.advantage", value: "-1" }` gives disadvantage on attack rolls), ability check and save roll modes, skill roll modes, movement speeds, and weapon and spell attack and damage bonuses. Other changes are dropped.
+- `rounds`: how long it lasts (default 10; 0 for no limit).
+- `caster`: the token that caused it. A new effect of the same name from the same caster replaces the old one.
+- `concentration`: a concentration effect's UUID to end it with.
+- `saveEnds`: `{ ability, dc, when }`. The creature repeats the save at the end (`"turnEnd"`, the default) or start (`"turnStart"`) of each of its turns, and the effect ends on a success.
+- `ongoing`: `{ formula, damageType, when }`. The creature takes the damage at the start (default) or end of each of its turns.
+
+Saves, damage and the end of the effect are all handled by the GM's client in combat.
+
 Macros written for 1.0 still work: `tokenMoverSocket.executeAsGM("moveTokenAsGM", tokenUuid, x, y)` takes the token's top-left corner.
 
 ## Versions and releases
@@ -88,7 +113,7 @@ Releases are made by the shared workflow in [development-tool-templates](https:/
 SocketLib must be installed and enabled.
 
 ## Compatibility
-Foundry VTT v12 to v14. Spell areas need the dnd5e system. Works alongside Sequencer and Midi-QOL, and replaces Warp Gate and Active Auras for the macros that used them.
+Foundry VTT v12 to v14. Spell areas, marks and conditions need the dnd5e system. Works alongside Sequencer and Midi-QOL, and replaces Warp Gate and Active Auras for the macros that used them.
 
 On Foundry v14 build 368, moving a token onto a square another token is in can throw an error inside Foundry's movement animation. That is a Foundry bug and happens without this module.
 
