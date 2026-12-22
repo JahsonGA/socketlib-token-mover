@@ -1,8 +1,8 @@
 {
   "id": "socketlib-token-mover",
   "title": "SocketLib Token Mover",
-  "description": "Lets player macros move, place and remove tokens through the GM, and pick a spot on the map. Replaces Warp Gate for teleport and summon macros.",
-  "version": "1.1.0v4",
+  "description": "Lets player macros move, place and remove tokens through the GM, pick a spot on the map, and make spell areas that roll saves, deal damage or heal. Replaces Warp Gate and Active Auras for teleport, summon and area macros.",
+  "version": "1.1.0v5",
   "author": "JahsonGA",
   "socket": true,
   "scripts": ["script/socketlib-token-mover.js"],
