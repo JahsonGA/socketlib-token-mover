@@ -31,6 +31,17 @@ Hooks.once("socketlib.ready", () => {
   console.log(`${LOG} Ready.`);
 });
 
+/**
+ * Put a token at (x, y) instantly. Foundry v13+ moves it with the "displace" action,
+ * which skips the movement animation and ruler; v12 falls back to a plain update.
+ */
+async function placeAt(doc, x, y) {
+  if (typeof doc.move === "function" && CONFIG.Token.movement?.actions?.displace) {
+    return doc.move({ x, y, action: "displace" }, { showRuler: false });
+  }
+  return doc.update({ x, y }, { animate: false });
+}
+
 /* -------------------------------------------- */
 /*  Functions that run on the GM's client       */
 /* -------------------------------------------- */
@@ -42,7 +53,7 @@ async function moveTokenAsGM(tokenUuid, x, y) {
     console.warn(`${LOG} Token not found: ${tokenUuid}`);
     return false;
   }
-  await doc.update({ x, y }, { animate: false, teleport: true });
+  await placeAt(doc, x, y);
   return true;
 }
 
@@ -116,7 +127,7 @@ async function moveToken(token, center) {
   const x = Math.round(center.x - (doc.width * size) / 2);
   const y = Math.round(center.y - (doc.height * size) / 2);
   if (doc.isOwner) {
-    await doc.update({ x, y }, { animate: false, teleport: true });
+    await placeAt(doc, x, y);
     return true;
   }
   if (!needGM()) return false;

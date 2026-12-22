@@ -2,7 +2,7 @@
   "id": "socketlib-token-mover",
   "title": "SocketLib Token Mover",
   "description": "Lets player macros move, place and remove tokens through the GM, and pick a spot on the map. Replaces Warp Gate for teleport and summon macros.",
-  "version": "1.1.0v2",
+  "version": "1.1.0v3",
   "author": "JahsonGA",
   "socket": true,
   "scripts": ["script/socketlib-token-mover.js"],
