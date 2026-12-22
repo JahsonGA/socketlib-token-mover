@@ -2,13 +2,13 @@
   "id": "socketlib-token-mover",
   "title": "SocketLib Token Mover",
   "description": "Registers a GM-safe token move function for spell macros.",
-  "version": "1.0.1v1",
+  "version": "1.0.2v1",
   "author": "JahsonGA",
   "socket": true,
   "scripts": ["script/socketlib-token-mover.js"],
   "compatibility": {
     "minimum": "10",
-    "verified": "11"
+    "verified": "13"
   },
   "relationships": {
     "requires": [
