@@ -1,13 +1,15 @@
 # socketlib-token-mover
 
-A lightweight Foundry VTT module that leverages [SocketLib](https://github.com/manuelVo/foundryvtt-socketlib) to allow **GM-authorized token movement** from macros—even when triggered by players without permissions.
+A small Foundry VTT module that uses [SocketLib](https://github.com/manuelVo/foundryvtt-socketlib) so macros run by players can move, place and remove tokens through the GM.
 
 ## Features
 
-- **Move any token as the GM**, regardless of player permissions.
-- **Exposes a simple API**: `moveTokenAsGM(tokenId, x, y)`
-- Tested with animation workflows like *Vortex Warp*, *Misty Step*, and others.
-- Seamless integration with custom macros and automation tools.
+- **Move a token as the GM**, so a player's macro can teleport or push a creature they don't own.
+- **Place and remove tokens as the GM**, for summons such as Healing Spirit. The player who places a token owns it.
+- **Pick a spot on the map**, with an optional range limit, grid snapping and a preview of the token. This replaces Warp Gate's crosshairs, which no longer work on current Foundry versions.
+- **A compendium of teleport macros**: Teleport Target and Vortex Warp (Item Macro).
+
+Requires SocketLib. A GM must be logged in for the GM-side functions. Works on Foundry v12 to v14 (tested on v14 with dnd5e 6).
 
 ## Installation
 
@@ -15,25 +17,33 @@ A lightweight Foundry VTT module that leverages [SocketLib](https://github.com/m
 2. Paste this Manifest URL:
 https://github.com/JahsonGA/socketlib-token-mover/releases/latest/download/module.json
 
-3. Click **Install** and enable the module for your world.
+3. Click **Install** and enable the module and SocketLib in your world.
 
-## How It Works
+## Using it in a macro
 
-This module registers a single GM-executable function using SocketLib:
+```js
+const mover = game.modules.get("socketlib-token-mover").api;
 
-```
-SocketLib.register("socketlib-token-mover", "moveTokenAsGM", (tokenId, x, y) => {
-const token = canvas.tokens.get(tokenId);
-if (!token) return ui.notifications.error("Token not found.");
-return token.document.update({ x, y });
-});
+// Let the user click a spot within 30 ft of their token (right-click or Escape cancels)
+const spot = await mover.pickLocation({ origin: token.center, range: 30, icon: token.document.texture.src });
+if (!spot) return;
+
+// Move any token so it is centred on that spot, even one the player doesn't own
+await mover.moveToken(target, spot);
+
+// Place a token for a world actor, then remove it later
+const uuid = await mover.spawnToken(game.actors.getName("Healing Spirit"), spot);
+await mover.dismissToken(uuid);
 ```
 
-Once active, any macro can call this function using:
-```
-await SocketLib.executeAsGM("socketlib-token-mover", "moveTokenAsGM", tokenId, x, y);
-```
-This bypasses the permission check and moves the token as if a GM had done it.
+| Function | What it does |
+|---|---|
+| `pickLocation({ origin, range, size, icon, label, snap })` | Waits for a click and returns the centre of the chosen spot, or `null` if cancelled. `range` is in scene units (feet on most D&D maps). |
+| `moveToken(token, { x, y })` | Centres a token on the point. Uses the GM's client when the user doesn't own the token. |
+| `spawnToken(actor, { x, y }, tokenData)` | Places a token for a world actor, centred on the point, and returns its UUID. |
+| `dismissToken(tokenOrUuid)` | Removes a token. |
+
+Macros written for 1.0 still work: `tokenMoverSocket.executeAsGM("moveTokenAsGM", tokenUuid, x, y)` takes the token's top-left corner.
 
 ## Versions and releases
 
