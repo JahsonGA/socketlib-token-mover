@@ -1,0 +1,20 @@
+{
+  "_id": "vortexWarpItemMa",
+  "name": "Vortex Warp (Item Macro)",
+  "type": "script",
+  "img": "icons/magic/air/air-burst-spiral-purple.webp",
+  "scope": "global",
+  "command": "/**\n * VORTEX WARP (ItemMacro version)\n * - Teleports allies directly\n * - Enemies get a CON save to resist; on a failed save they are teleported\n * - With no other target, the caster is teleported\n * - Shows the 90 ft range while you choose the destination\n * - Requires: Midi-QOL, Sequencer, JB2A, SocketLib, SocketLib Token Mover (1.1 or later)\n * - Optional: PSFX for the sound\n * - Turn off Automated Animations for this spell, or the effect plays twice\n *\n * SETUP: Item Macro on the Vortex Warp spell, Midi-QOL On Use: \"After Saving Throws\".\n */\n\nconst mover = game.modules.get(\"socketlib-token-mover\")?.api;\nif (!mover) return ui.notifications.error(\"Vortex Warp needs SocketLib Token Mover 1.1 or later.\");\n\nconst casterToken = canvas.tokens.get(args[0]?.tokenId);\nif (!casterToken) return;\n\n// === Determine teleport target ===\nlet target = Array.from(args[0].failedSaves || [])[0];\n\n// If no enemy failed, an ally target is teleported; an enemy that saved is not\nif (!target && args[0].targets?.size > 0) {\n  const possible = Array.from(args[0].targets)[0];\n  const isAlly = possible.document?.disposition === casterToken.document.disposition;\n  if (isAlly) {\n    target = possible;\n  } else {\n    ui.notifications.info(`${possible.name} succeeded on the save and is not teleported.`);\n    return;\n  }\n}\n\nif (!target) {\n  target = casterToken;\n  ui.notifications.info(\"No target selected, so the caster is teleported.\");\n}\n\n// Midi can pass a TokenDocument; we need the Token on the canvas\ntarget = target.object ?? canvas.tokens.get(target.id) ?? target;\n\n// === RANGE CHECK ===\nconst distance = canvas.grid.measurePath([casterToken.center, target.center]).distance;\nif (distance > 90) {\n  return ui.notifications.warn(`${target.name} is out of range (90 ft).`);\n}\n\n// === CHOOSE DESTINATION (within 90 ft of the caster) ===\nconst spot = await mover.pickLocation({\n  origin: casterToken.center,\n  range: 90,\n  size: target.document.width,\n  icon: target.document.texture?.src ?? \"icons/magic/air/air-burst-spiral-purple.webp\",\n  label: \"Vortex Warp destination\"\n});\nif (!spot) return ui.notifications.warn(\"No destination selected.\");\n\n// === ANIMATION, SOUND, AND MOVE ===\nconst sound = \"modules/psfx/library/weapon-swooshes/necrotic/v1/group01/meleeattack-swoosh-magicaleffect-group01-necrotic-00.ogg\";\nawait new Sequence()\n  .effect()\n    .file(\"jb2a.misty_step.01\")\n    .tint(\"#781276\")\n    .atLocation(target)\n    .scaleToObject(1.25)\n  .thenDo(async () => {\n    await Sequencer.Helpers.wait(350);\n    await mover.moveToken(target, spot);\n  })\n  .effect()\n    .file(\"jb2a.misty_step.02\")\n    .tint(\"#781276\")\n    .atLocation(spot)\n    .scaleToObject(1.25)\n  .sound()\n    .file(sound)\n    .volume(0.8)\n    .playIf(() => game.modules.get(\"psfx\")?.active)\n  .play();\n\nui.notifications.info(`${target.name} has been teleported.`);\n",
+  "folder": null,
+  "sort": 0,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "coreVersion": "14.368",
+    "systemId": "dnd5e",
+    "systemVersion": "6.0.6"
+  },
+  "_key": "!macros!vortexWarpItemMa"
+}
