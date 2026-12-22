@@ -89,7 +89,7 @@ When the marked creature moves at least `minDistance`, the GM's client rolls the
 `applyEffect` takes:
 
 - `name`, `img` and `description` (plain text shown on the effect).
-- `statuses`: dnd5e status conditions, such as `["grappled"]`.
+- `statuses`: dnd5e status conditions, such as `["grappled"]`. The module adds one of its own, `noReactions` (No Reactions), because dnd5e has none for a creature that can't take reactions. It marks the token; Foundry doesn't stop the reaction itself.
 - `changes`: effect changes as `{ key, type, value }`. To keep this from becoming a way to edit any actor, only these keys are allowed: the dnd5e rule keys `attack`, `check`, `save`, `damage` and `d20` (types `dnd5e.advantage` and `dnd5e.bonus`; `{ key: "attack", type: "dnd5e.advantage", value: "-1" }` gives disadvantage on attack rolls), ability check and save roll modes, skill roll modes, movement speeds, and weapon and spell attack and damage bonuses. Other changes are dropped.
 - `rounds`: how long it lasts (default 10; 0 for no limit).
 - `caster`: the token that caused it. A new effect of the same name from the same caster replaces the old one.

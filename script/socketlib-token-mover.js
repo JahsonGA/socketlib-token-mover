@@ -24,6 +24,18 @@ const MODULE_ID = "socketlib-token-mover";
 const LOG = "[SocketLib Token Mover]";
 let tokenMoverSocket;
 
+// dnd5e has no condition for "can't take reactions", so the module adds one.
+const NO_REACTIONS = "noReactions";
+Hooks.once("init", () => {
+  if (CONFIG.statusEffects.some(e => e.id === NO_REACTIONS)) return;
+  CONFIG.statusEffects.push({
+    id: NO_REACTIONS,
+    name: "No Reactions",
+    img: "icons/svg/cancel.svg",
+    reference: null
+  });
+});
+
 Hooks.once("socketlib.ready", () => {
   tokenMoverSocket = socketlib.registerModule(MODULE_ID);
   tokenMoverSocket.register("moveTokenAsGM", moveTokenAsGM);
