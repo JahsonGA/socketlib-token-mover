@@ -103,11 +103,13 @@ Macros written for 1.0 still work: `tokenMoverSocket.executeAsGM("moveTokenAsGM"
 
 ## Versions and releases
 
-Releases are made by the shared workflow in [development-tool-templates](https://github.com/JahsonGA/development-tool-templates); this repo only holds the short callers in `.github/workflows/`.
+The release logic lives in my private dev-tools repo. The workflows in `.github/workflows/` fetch it while they run.
 
 1. Work on `beta`. Set `version` in `module.json` to `X.Y.ZvW`, where W counts the beta builds. Pushing that publishes a pre-release, `vX.Y.ZvW-beta`, for testing.
-2. Open a pull request from `beta` into `main`. The guard only allows PRs from `beta`, with a version that hasn't shipped.
-3. Merging publishes the stable release `vX.Y.Z`. Its attached `module.json` and `module.zip` carry the version and links, and the manifest URL above always points at the newest stable release, so Foundry offers the update.
+2. When the beta is good, set `version` on `beta` to the full version, `X.Y.Z`. That releases nothing yet.
+3. Open a pull request from `beta` into `main`. The guard only allows PRs from `beta`, with a full version that hasn't shipped.
+4. Merging publishes the stable release `vX.Y.Z`. Its attached `module.json` and `module.zip` carry the version and links, and the manifest URL above always points at the newest stable release, so Foundry offers the update.
+5. Start the next version on `beta`, such as `X.Y.(Z+1)v1`.
 
 ## Requirements
 SocketLib must be installed and enabled.

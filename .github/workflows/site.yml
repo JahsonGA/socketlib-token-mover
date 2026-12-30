@@ -1,0 +1,57 @@
+name: Site check
+
+# On every push to the default branch:
+#   1. Fills in the repo name wherever the template left __PLACEHOLDERS__ (first push only).
+#   2. Checks what jahsonga-dev.com needs and lists anything missing in the run summary.
+#   3. If a PORTAL_DISPATCH_TOKEN secret exists and something the site shows changed,
+#      asks the site to refresh now instead of waiting for its nightly run.
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  site:
+    # The template repos themselves are skipped.
+    if: ${{ !github.event.repository.is_template && !endsWith(github.event.repository.name, '-template') }}
+    runs-on: ubuntu-latest
+    # The key is in an environment: beta and the default branch get it straight away, anything else waits for my approval
+    environment: ${{ (github.ref_name == github.event.repository.default_branch || github.ref_name == 'beta') && 'dev-tools' || 'dev-tools-review' }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # The scripts live in my private dev-tools repo. A read-only key from my GitHub App fetches them for this run.
+      - name: Check the dev tools key
+        if: vars.DEV_TOOLS_APP_ID == ''
+        run: echo "::error::Set the DEV_TOOLS_APP_ID variable and DEV_TOOLS_KEY secret (new-project.mjs does it)." && exit 1
+      - name: Get the dev tools
+        id: tools
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.DEV_TOOLS_APP_ID }}
+          private-key: ${{ secrets.DEV_TOOLS_KEY }}
+          owner: JahsonGA
+          repositories: dev-tools
+          permission-contents: read
+      - uses: actions/checkout@v7
+        with:
+          repository: JahsonGA/dev-tools
+          ref: v1
+          token: ${{ steps.tools.outputs.token }}
+          path: .dev-tools
+      - name: Fill in the repo name (first push from the template)
+        run: node .dev-tools/scripts/common/site-check.mjs fill
+      - name: Check what jahsonga-dev.com will show
+        run: node .dev-tools/scripts/common/site-check.mjs check
+      - name: Ask the site to refresh
+        if: ${{ github.event_name == 'push' }}
+        env:
+          PORTAL_DISPATCH_TOKEN: ${{ secrets.PORTAL_DISPATCH_TOKEN }}
+          BEFORE: ${{ github.event.before }}
+        run: node .dev-tools/scripts/common/site-check.mjs dispatch

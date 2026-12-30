@@ -1,16 +1,51 @@
-# Caller for the shared release workflow in JahsonGA/development-tool-templates.
 name: Beta Release
 
+# A push to beta that changes module.json releases the version in it (see dev-tools scripts/foundry/release.mjs).
+# ZIP_PATHS is what goes in module.zip; folders that don't exist are skipped.
 on:
   push:
     branches: [beta]
     paths: [module.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
-    uses: JahsonGA/development-tool-templates/.github/workflows/foundry-release.yml@v1
-    permissions:
-      contents: write
-    with:
-      channel: beta
-      zip-paths: module.json script/socketlib-token-mover.js packs/teleport-effects
+    if: ${{ !github.event.repository.is_template && !endsWith(github.event.repository.name, '-template') }}
+    runs-on: ubuntu-latest
+    # The key is in an environment: beta and the default branch get it straight away, anything else waits for my approval
+    environment: ${{ (github.ref_name == github.event.repository.default_branch || github.ref_name == 'beta') && 'dev-tools' || 'dev-tools-review' }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ZIP_PATHS: module.json script/socketlib-token-mover.js packs/teleport-effects
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # The scripts live in my private dev-tools repo. A read-only key from my GitHub App fetches them for this run.
+      - name: Check the dev tools key
+        if: vars.DEV_TOOLS_APP_ID == ''
+        run: echo "::error::Set the DEV_TOOLS_APP_ID variable and DEV_TOOLS_KEY secret (new-project.mjs does it)." && exit 1
+      - name: Get the dev tools
+        id: tools
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.DEV_TOOLS_APP_ID }}
+          private-key: ${{ secrets.DEV_TOOLS_KEY }}
+          owner: JahsonGA
+          repositories: dev-tools
+          permission-contents: read
+      - uses: actions/checkout@v7
+        with:
+          repository: JahsonGA/dev-tools
+          ref: v1
+          token: ${{ steps.tools.outputs.token }}
+          path: .dev-tools
+      - name: Release
+        run: node .dev-tools/scripts/foundry/release.mjs publish beta
