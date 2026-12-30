@@ -28,31 +28,26 @@ jobs:
     name: Version to release
     needs: source-branch
     runs-on: ubuntu-latest
-    # The key is in an environment: beta and the default branch get it straight away, anything else waits for my approval
-    environment: ${{ (github.ref_name == github.event.repository.default_branch || github.ref_name == 'beta') && 'dev-tools' || 'dev-tools-review' }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           fetch-tags: true
-      # The scripts live in my private dev-tools repo. A read-only key from my GitHub App fetches them for this run.
-      - name: Check the dev tools key
-        if: vars.DEV_TOOLS_APP_ID == ''
-        run: echo "::error::Set the DEV_TOOLS_APP_ID variable and DEV_TOOLS_KEY secret (new-project.mjs does it)." && exit 1
-      - name: Get the dev tools
-        id: tools
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ vars.DEV_TOOLS_APP_ID }}
-          private-key: ${{ secrets.DEV_TOOLS_KEY }}
-          owner: JahsonGA
-          repositories: dev-tools
-          permission-contents: read
-      - uses: actions/checkout@v7
-        with:
-          repository: JahsonGA/dev-tools
-          ref: v1
-          token: ${{ steps.tools.outputs.token }}
-          path: .dev-tools
-      - run: node .dev-tools/scripts/foundry/release.mjs check
+      # Plain shell on purpose: a pull request run can't get the dev tools key without waiting for my approval
+      - name: Full version that isn't released yet
+        run: |
+          version=$(node -p "require('./module.json').version")
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(v[1-9][0-9]*)?$ ]]; then
+            echo "::error::module.json version must look like 1.2.3, or 1.2.3v4 for a beta, not \"$version\""
+            exit 1
+          fi
+          if [[ "$version" == *v* ]]; then
+            echo "::error::$version is a beta version, and main only takes full versions. Set it to ${version%v*} on beta first."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::v$version is already released. Bump the version on beta and merge again."
+            exit 1
+          fi
+          echo "Merging releases v$version."
