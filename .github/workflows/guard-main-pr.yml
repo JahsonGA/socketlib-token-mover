@@ -1,11 +1,53 @@
-# Caller for the shared guard in JahsonGA/development-tool-templates.
 name: Guard PRs into main
 
+# Only beta may be merged into main, and only with a full version (X.Y.Z) that isn't released yet.
+# A beta version (X.Y.ZvW) fails.
 on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
 
+permissions:
+  contents: read
+
 jobs:
-  guard:
-    uses: JahsonGA/development-tool-templates/.github/workflows/guard-main-pr.yml@v1
+  source-branch:
+    name: Source branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only beta may merge into main
+        env:
+          HEAD: ${{ github.head_ref }}
+        run: |
+          if [ "$HEAD" != beta ]; then
+            echo "::error::Only PRs from 'beta' may be merged into main (this one is from '$HEAD')."
+            exit 1
+          fi
+
+  version:
+    name: Version to release
+    needs: source-branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+      # Plain shell on purpose: a pull request run can't get the dev tools key without waiting for my approval
+      - name: Full version that isn't released yet
+        run: |
+          version=$(node -p "require('./module.json').version")
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(v[1-9][0-9]*)?$ ]]; then
+            echo "::error::module.json version must look like 1.2.3, or 1.2.3v4 for a beta, not \"$version\""
+            exit 1
+          fi
+          if [[ "$version" == *v* ]]; then
+            echo "::error::$version is a beta version, and main only takes full versions. Set it to ${version%v*} on beta first."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::v$version is already released. Bump the version on beta and merge again."
+            exit 1
+          fi
+          echo "Merging releases v$version."

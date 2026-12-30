@@ -1,0 +1,43 @@
+name: CI
+
+# Unit tests and ESLint. Nothing private runs here, so pull requests from forks get these checks too.
+# A module with no package.json yet (a new one from the template) has nothing to install, so the steps skip.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        if: hashFiles('package.json') != ''
+        with:
+          node-version: 20
+      - name: Install dependencies
+        if: hashFiles('package.json') != ''
+        run: npm ci || npm i
+      - name: Run the tests
+        if: hashFiles('package.json') != ''
+        run: npm test --if-present
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        if: hashFiles('package.json') != ''
+        with:
+          node-version: 20
+      - name: Install dependencies
+        if: hashFiles('package.json') != ''
+        run: npm ci || npm i
+      - name: Run ESLint
+        if: hashFiles('package.json') != ''
+        run: if [ -f node_modules/.bin/eslint ]; then npx eslint .; else echo "No ESLint found, skipping."; fi
